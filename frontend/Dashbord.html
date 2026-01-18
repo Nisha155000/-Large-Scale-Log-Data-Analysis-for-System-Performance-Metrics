@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Enterprise Log Analytics Dashboard</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+
+<div class="container">
+<h1>Log Analytics Dashboard</h1>
+
+<!-- CSV Upload (UNCHANGED) -->
+<input type="file" id="csvFile" accept=".csv">
+<br><br>
+
+<!-- Metric Cards -->
+<div class="cards">
+<div class="card"><h3>Avg Latency</h3><p id="avgLatency">--</p></div>
+<div class="card"><h3>Error Rate</h3><p id="errorRate">--</p></div>
+<div class="card"><h3>CPU Usage</h3><p id="cpuUsage">--</p></div>
+<div class="card"><h3>Memory Usage</h3><p id="memoryUsage">--</p></div>
+</div>
+
+<!-- Real-time Controls -->
+<button onclick="startRealtimeStream()">▶ Start Real-Time Monitoring</button>
+<button onclick="stopRealtimeStream()">⏹ Stop Monitoring</button>
+
+<h2>Analytics Charts</h2>
+<canvas id="responseChart"></canvas><br>
+<canvas id="errorChart"></canvas><br>
+<canvas id="cpuMemoryChart"></canvas><br>
+<canvas id="requestChart"></canvas>
+
+<h2>Analysis Report</h2>
+<div id="report" style="text-align:left;"></div>
+
+<br>
+<a href="index.html"><button>Go Back</button></a>
+</div>
+
+<script>
+/* =============================
+   GLOBAL CHART VARIABLES
+   ============================= */
+let responseChart, errorChart, cpuMemoryChart, requestChart;
+
+/* =============================
+   CSV INGESTION (50K+ SUPPORT)
+   ============================= */
+document.getElementById("csvFile").addEventListener("change", function () {
+const file = this.files[0];
+if (!file) return;
+
+const reader = new FileReader();
+reader.onload = function (e) {
+const rows = e.target.result.split(/\r?\n/);
+rows.shift(); // remove header
+
+let totalResp = 0, count = 0;
+let cpuMax = 0, memMax = 0;
+let errors = {200:0,404:0,500:0};
+let servers = {};
+
+let respSample = [], cpuSample = [], memSample = [];
+const SAMPLE_LIMIT = 500;
+const step = Math.ceil(rows.length / SAMPLE_LIMIT);
+
+for (let i = 0; i < rows.length; i++) {
+const r = rows[i].trim();
+if (!r) continue;
+
+const c = r.split(",");
+const resp = +c[2];
+const cpu = +c[3];
+const mem = +c[4];
+const err = c[5];
+const server = c[1];
+
+if (isNaN(resp)) continue;
+
+totalResp += resp;
+count++;
+
+cpuMax = Math.max(cpuMax, cpu);
+memMax = Math.max(memMax, mem);
+
+errors[err] = (errors[err] || 0) + 1;
+servers[server] = (servers[server] || 0) + 1;
+
+if (i % step === 0) {
+respSample.push(resp);
+cpuSample.push(cpu);
+memSample.push(mem);
+}
+}
+
+const avgLatency = (totalResp / count).toFixed(2);
+const errorRate = (((errors[404]||0)+(errors[500]||0))/count*100).toFixed(2);
+
+document.getElementById("avgLatency").innerText = avgLatency + " ms";
+document.getElementById("errorRate").innerText = errorRate + " %";
+document.getElementById("cpuUsage").innerText = cpuMax + " %";
+document.getElementById("memoryUsage").innerText = memMax + " %";
+
+drawCharts(respSample, cpuSample, memSample, errors, servers);
+generateReport(avgLatency, errorRate, servers, count);
+};
+reader.readAsText(file);
+});
+
+/* =============================
+   CHART DRAWING
+   ============================= */
+function drawCharts(resp, cpu, mem, errors, servers) {
+
+if (responseChart) responseChart.destroy();
+if (errorChart) errorChart.destroy();
+if (cpuMemoryChart) cpuMemoryChart.destroy();
+if (requestChart) requestChart.destroy();
+
+responseChart = new Chart(responseChartEl, {
+type: "line",
+data: { labels: resp.map((_,i)=>i+1),
+datasets: [{ label:"Response Time (sampled)", data: resp }] }
+});
+
+errorChart = new Chart(errorChartEl, {
+type: "pie",
+data: { labels: Object.keys(errors),
+datasets: [{ data: Object.values(errors) }] }
+});
+
+cpuMemoryChart = new Chart(cpuMemoryChartEl, {
+type: "bar",
+data: {
+labels: cpu.map((_,i)=>i+1),
+datasets: [
+{ label:"CPU %", data: cpu },
+{ label:"Memory %", data: mem }
+]}
+});
+
+requestChart = new Chart(requestChartEl, {
+type: "bar",
+data: {
+labels: Object.keys(servers),
+datasets: [{ label:"Requests", data: Object.values(servers) }]
+}
+});
+}
+
+const responseChartEl = document.getElementById("responseChart");
+const errorChartEl = document.getElementById("errorChart");
+const cpuMemoryChartEl = document.getElementById("cpuMemoryChart");
+const requestChartEl = document.getElementById("requestChart");
+
+/* =============================
+   ANALYSIS REPORT
+   ============================= */
+function generateReport(avgLatency, errorRate, servers, count) {
+const busiest = Object.keys(servers)
+.reduce((a,b)=>servers[a]>servers[b]?a:b);
+
+document.getElementById("report").innerHTML = `
+<p><strong>Dataset Size:</strong> ${count} records processed.</p>
+<p><strong>Response Time:</strong> Avg latency ${avgLatency} ms.</p>
+<p><strong>Error Rate:</strong> ${errorRate}%.</p>
+<p><strong>Server Load:</strong> ${busiest} is busiest.</p>
+<p><strong>Conclusion:</strong> System supports large-scale ingestion using sampling and aggregation.</p>
+`;
+}
+
+/* =============================
+   REAL-TIME STREAM SIMULATION
+   ============================= */
+let realtimeTimer;
+
+function startRealtimeStream() {
+if (realtimeTimer) return;
+
+realtimeTimer = setInterval(() => {
+const log = {
+response: Math.floor(Math.random()*300)+50,
+cpu: Math.floor(Math.random()*50)+40,
+memory: Math.floor(Math.random()*40)+50,
+error: Math.random()<0.05?500:200,
+server: "Server-"+(Math.floor(Math.random()*10000)+1)
+};
+
+document.getElementById("cpuUsage").innerText = log.cpu + " %";
+document.getElementById("memoryUsage").innerText = log.memory + " %";
+
+if (log.response > 250 || log.cpu > 85 || log.memory > 90) {
+showAnomaly(log);
+}
+}, 1000);
+}
+
+function stopRealtimeStream() {
+clearInterval(realtimeTimer);
+realtimeTimer = null;
+}
+
+/* =============================
+   RAPID ANOMALY DETECTION
+   ============================= */
+function showAnomaly(log) {
+const report = document.getElementById("report");
+report.innerHTML =
+`<p style="color:red;">
+🚨 <strong>Anomaly Detected:</strong>
+High load on ${log.server} |
+Latency: ${log.response} ms |
+CPU: ${log.cpu}% |
+Memory: ${log.memory}%
+</p>` + report.innerHTML;
+}
+</script>
+
+</body>
+</html>

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Login | Log Analytics</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="login-container">
+    <h1>Enterprise Log Analytics</h1>
+    <p class="subtitle">Secure Login</p>
+
+    <div class="login-card">
+        <input type="text" id="username" placeholder="Username">
+        <input type="password" id="password" placeholder="Password">
+        <button onclick="login()">Login</button>
+        <p id="loginMsg"></p>
+    </div>
+</div>
+
+<script>
+function login() {
+    const user = document.getElementById("username").value;
+    const pass = document.getElementById("password").value;
+    const msg = document.getElementById("loginMsg");
+
+    if (user === "nisha" && pass === "log123") {
+        msg.style.color = "lightgreen";
+        msg.innerText = "Login successful!";
+        setTimeout(() => {
+            window.location.href = "index.html";
+        }, 1000);
+    } else {
+        msg.style.color = "red";
+        msg.innerText = "Invalid credentials";
+    }
+}
+</script>
+
+</body>
+</html>
